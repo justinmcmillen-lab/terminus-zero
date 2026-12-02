@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+# never commit real configs or tokens
+config.json
+terminus-zero.json
+*.theme

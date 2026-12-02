@@ -1,0 +1,14 @@
+[Unit]
+Description=Terminus Zero (turn services on/off from the Cardputer)
+After=network-online.target docker.service tailscaled.service
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/bin/python3 /opt/terminus-zero/terminus_zero_server.py
+Restart=on-failure
+RestartSec=3
+# keep its own footprint tiny
+MemoryMax=64M
+
+[Install]
+WantedBy=multi-user.target

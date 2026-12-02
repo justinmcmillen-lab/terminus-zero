@@ -1,0 +1,120 @@
+# Terminus Zero
+
+Turn Terminus services on and off from the CardputerZero, so you can free up RAM before running something heavy. Hacker styled: a boot sequence, a `root@terminus:~#` prompt, gradient graphs, and four color themes (press **T**): **matrix** (green), **cyber** (cyan/magenta), **amber** (old-school terminal) and **rainbow**. Your theme choice is remembered.
+
+![Boot screen](screenshots/boot.png)
+
+![All four themes: Services on the left, Monitor on the right](screenshots/themes.png)
+
+- `◆` on / `◇` off, with how much RAM each service is using right now
+- `~` = gets stopped by **Lean mode**, `*` = locked on (can't be stopped from the Cardputer)
+
+Press **M** (or Tab) for the **Monitor** screen:
+
+- **CPU**: total %, a bar for each core, and a scrolling graph
+- **RAM**: % used, GB used of total, load average, and a scrolling graph
+- **SWAP / DISK**: fill bars (if swap is filling up, Terminus is short on RAM and it's time for Lean mode)
+- **NET**: download/upload speed with a mini graph
+- **Uptime and temperature** in the title bar (the temperature is highlighted in red at 70°C or more)
+- Graphs shade from cool to hot colors as usage climbs
+- Updates every 2 seconds. Terminus keeps the last 3 minutes of history, so the graphs are already full when you open the screen. On a bigger terminal, the graphs get taller automatically.
+
+## Two pieces
+
+| Folder | Goes on | What it does |
+|---|---|---|
+| `server/` | Terminus | Small web service on port 8765. It only touches the services listed in its config, and every request needs your token. |
+| `cardputer/` | CardputerZero | The app. |
+
+Both are plain Python 3, so there's nothing to install.
+
+## 1. Set up Terminus
+
+```
+git clone https://github.com/justinmcmillen-lab/terminus-zero.git
+cd terminus-zero/server
+sudo bash install.sh
+```
+
+It prints a **token**. Keep it, because the Cardputer needs it.
+
+Next, find the real names of your services:
+
+```
+sudo python3 /opt/terminus-zero/terminus_zero_server.py --discover
+```
+
+This lists the running systemd services, all Docker containers (CasaOS apps show up here), and which ports they use. Then edit the list:
+
+```
+sudo nano /etc/terminus-zero/config.json
+```
+
+Each entry looks like this:
+
+```json
+{ "id": "ponddrop", "name": "Pond Drop", "kind": "systemd", "target": "ponddrop.service", "lean": true }
+```
+
+- `kind` tells the app how the service runs. Use `systemd` for a systemd service (`target` = the unit name), `docker` for a single container (`target` = the container name, which is how CasaOS apps run), or `compose` for a Docker Compose project such as N.O.M.A.D. (`target` = the folder that holds its compose file).
+- `"lean": true` means Lean mode will stop it.
+- `"locked": true` means it can't be turned off from the Cardputer (good for the websites).
+- Delete any example entries you don't have.
+
+The config is re-read on every request, so you don't need to restart anything after editing it.
+
+## 2. Set up the CardputerZero
+
+```
+git clone https://github.com/justinmcmillen-lab/terminus-zero.git
+cd terminus-zero/cardputer
+```
+
+Then create the config:
+
+```
+mkdir -p ~/.config
+nano ~/.config/terminus-zero.json
+```
+
+```json
+{"url": "http://terminus:8765", "token": "PASTE-TOKEN-HERE"}
+```
+
+`terminus` works if the Cardputer is on Tailscale. If it isn't, use Terminus's home Wi-Fi IP, for example `http://192.168.1.50:8765`.
+
+Run it from the `cardputer` folder:
+
+```
+python3 terminus_zero.py
+```
+
+To put it in the launcher, add it the same way you added Gravy, with `python3 /path/to/terminus_zero.py` as the command.
+
+## Keys
+
+| Key | Does |
+|---|---|
+| `;` / `.` (or arrows) | move up / down |
+| Enter or Space | turn the selected service on or off (asks y/n before stopping) |
+| `L` | **Lean mode**: stops every `~` service that's running |
+| `N` | **Normal**: starts back up only what Lean mode stopped |
+| `M` or Tab | switch between Services and Monitor |
+| `T` | next color theme |
+| `R` | refresh (Services refreshes every 10 seconds on its own, Monitor every 2) |
+| `Q` | quit |
+
+## Good to know
+
+- **Updating:** run `git pull` in the `terminus-zero` folder on each machine. On Terminus, also run `sudo bash install.sh` again from `server/`. It keeps your config and token, and restarts the service for you.
+- **If the repo is private,** `git clone` will ask you to sign in. Use your GitHub username and a personal access token as the password (GitHub → Settings → Developer settings → Personal access tokens).
+- **Colors look flat?** The full gradients need a 256-color terminal. If the Cardputer's terminal only has 8 colors, the app uses a simpler version on its own. You can try running it with `TERM=xterm-256color python3 terminus_zero.py`.
+- **Graphs show as dots or `#` instead of blocks?** The Cardputer's terminal isn't in UTF-8 mode. The app falls back to plain characters on its own, so it still works.
+
+- **Stopped stays stopped until you start it.** Docker containers with the usual `unless-stopped` restart policy stay off. A stopped systemd service comes back on its own after a reboot if it's enabled, which is usually what you want.
+- **Security.** The server runs as root because it needs `systemctl` and `docker`. It can only start, stop or restart the services in your list, and nothing else. Keep port 8765 off the internet and reach it only over Tailscale or your home Wi-Fi. If you want it to answer *only* on Tailscale, set `"bind"` to Terminus's Tailscale IP (`tailscale ip -4`).
+- **Quick test from any computer:**
+  `curl -H "Authorization: Bearer YOUR-TOKEN" http://terminus:8765/status`
+
+---
+By Justin McMillen
