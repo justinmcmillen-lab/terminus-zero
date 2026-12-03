@@ -6,9 +6,9 @@ Turn Terminus services on/off and watch the system, hacker style.
 Sized for the Cardputer's small screen (about 40 x 10 characters).
 
 Keys
-  F or Up      move up          X or Down   move down
+  F or Up      move up          X, Space or Down  move down
   Z or Left    Services screen  C or Right  Monitor screen
-  Enter/Space  turn selected on/off (asks y/n before stopping)
+  Enter        turn selected on/off (asks y/n before stopping)
   L            Lean mode: stop everything marked "lean" (frees RAM)
   N            Normal: start back what Lean mode stopped
   M or Tab     switch between Services and Monitor screens
@@ -36,9 +36,9 @@ THEME_FILE = os.path.join(os.path.dirname(CONFIG), "terminus-zero.theme")
 REFRESH_SECS = 10
 MONITOR_SECS = 2
 
-# Direction keys: F up, X down, Z left (Services), C right (Monitor); arrow keys work too
+# Direction keys: F up, X or Space down, Z left (Services), C right (Monitor); arrow keys work too
 KEYS_UP = (curses.KEY_UP, ord("f"), ord("F"))
-KEYS_DOWN = (curses.KEY_DOWN, ord("x"), ord("X"))
+KEYS_DOWN = (curses.KEY_DOWN, ord("x"), ord("X"), ord(" "))
 KEYS_SERVICES = (curses.KEY_LEFT, ord("z"), ord("Z"))
 KEYS_MONITOR = (curses.KEY_RIGHT, ord("c"), ord("C"))
 
@@ -652,7 +652,7 @@ class App:
                 self.sel = (self.sel - 1) % n
             elif k in KEYS_DOWN and n:
                 self.sel = (self.sel + 1) % n
-            elif k in (10, 13, curses.KEY_ENTER, ord(" ")):
+            elif k in (10, 13, curses.KEY_ENTER):
                 self.toggle()
             elif k in (ord("l"), ord("L")):
                 self.lean()

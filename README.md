@@ -101,9 +101,9 @@ terminus
 
 | Key | Does |
 |---|---|
-| `F` / `X` (or arrows) | move up / down |
+| `F` / `X` or Space (or arrows) | move up / down |
 | `Z` / `C` (or arrows) | left = Services screen, right = Monitor screen |
-| Enter or Space | turn the selected service on or off (asks y/n before stopping) |
+| Enter | turn the selected service on or off (asks y/n before stopping) |
 | `L` | **Lean mode**: stops every `~` service that's running |
 | `N` | **Normal**: starts back up only what Lean mode stopped |
 | `M` or Tab | switch between Services and Monitor |
