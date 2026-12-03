@@ -40,5 +40,5 @@ EOF
 
 chmod +x terminus_zero.py 2>/dev/null
 echo
-echo "Add it to the home screen:  sudo sh install.sh"
+echo "Add it to the home screen (and the tz command):  sudo sh install.sh"
 echo "Or run it here:             python3 $(pwd)/terminus_zero.py"

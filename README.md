@@ -89,10 +89,10 @@ sudo sh install.sh
 
 **Terminus Zero** now shows in the launcher with its own icon. From the launcher it draws straight onto the Cardputer's screen, the same way Gravy does. If the icon doesn't show up right away, run `sudo reboot`.
 
-You can also run it in a terminal (over SSH, for example) from the `cardputer` folder:
+In any terminal on the Cardputer (or over SSH), just type:
 
 ```
-python3 terminus_zero.py
+tz
 ```
 
 **Updating:** run `git pull && sudo sh install.sh` in `terminus-zero/cardputer`. Your settings and theme are kept.
