@@ -12,6 +12,7 @@ Keys
   L            Lean mode: stop everything marked "lean" (frees RAM)
   N            Normal: start back what Lean mode stopped
   S            Scan Terminus for new apps (and drop uninstalled ones)
+  H or ?       help (keys, and how to set up apps started by hand)
   M or Tab     switch between Services and Monitor screens
   T            change color theme (matrix, cyber, amber, rainbow)
   R            refresh now      Q / Esc     quit
@@ -153,6 +154,7 @@ class App:
         self.data = None
         self.stats = None
         self.screen = "services"
+        self.prev_screen = "services"
         self.sel = 0
         self.top = 0
         self.msg = "connecting..."
@@ -406,6 +408,8 @@ class App:
                 if r.get("loose"):
                     parts.append("by hand: " + ", ".join(r["loose"]))
                 self.msg = "scan: " + ("; ".join(parts) if parts else "nothing new")
+                if r.get("loose"):
+                    self.msg = "by hand: " + ", ".join(r["loose"]) + " - see H"
         except Exception as e:
             self.msg = "ERR " + str(e)[:50]
         self.refresh(quiet=True)
@@ -527,7 +531,7 @@ class App:
 
         self.prompt_line()
         self.key_bar([("ENT", "tgl"), ("L", "lean"), ("N", "norm"), ("S", "scan"),
-                      ("T", "thm"), ("Q", "quit")])
+                      ("H", "help"), ("Q", "quit")])
 
     # ----------------------------------------------------- monitor screen
     def draw_monitor(self):
@@ -539,7 +543,7 @@ class App:
             self.title_bar("MONITOR", "OFFLINE")
             self.put(2, 2, "-- waiting for telemetry --", self.c("dim"))
             self.prompt_line()
-            self.key_bar([("M", "svc"), ("T", "thm"), ("R", "retry"), ("Q", "quit")])
+            self.key_bar([("Z", "svc"), ("R", "retry"), ("H", "help"), ("Q", "quit")])
             return
 
         hist = s["history"]
@@ -627,10 +631,43 @@ class App:
             self.graph(y, x, w - x - 1, 1, both, maxval=max(both + [1]))
 
         self.prompt_line()
-        self.key_bar([("M", "svc"), ("T", "thm"), ("R", "rfsh"), ("Q", "quit")])
+        self.key_bar([("Z", "svc"), ("T", "thm"), ("R", "rfsh"), ("H", "help"), ("Q", "quit")])
+
+    # -------------------------------------------------------- help screen
+    def draw_help(self):
+        self.scr.erase()
+        h, w = self.scr.getmaxyx()
+        self.title_bar("HELP", "any key")
+        rows = [
+            [("F", "up"), ("X", "down"), ("SPC", "down")],
+            [("Z", "services"), ("C", "monitor"), ("ENT", "on/off")],
+            [("L", "lean"), ("N", "normal"), ("S", "scan")],
+            [("T", "theme"), ("R", "refresh"), ("Q", "quit")],
+        ]
+        y = 1
+        for row in rows:
+            x = 0
+            for k, label in row:
+                self.put(y, x, k, self.pair(P_KEY, curses.A_BOLD))
+                self.put(y, x + len(k) + 1, label, self.c("text"))
+                x += 13
+            y += 1
+        if y < h - 3:
+            self.put(y, 0, ("\u2500" if UTF8 else "-") * (w - 1), self.c("dim"))
+            y += 1
+        lines = [("App started by hand? On Terminus:", "warn", 0),
+                 (" sudo terminus-scan", "ok", curses.A_BOLD),
+                 ("then answer Y, and press S here", "dim", 0)]
+        for text, role, extra in lines:
+            if y >= h:
+                break
+            self.put(y, 0, text[: w - 1], self.c(role, extra))
+            y += 1
 
     def draw(self):
-        if self.screen == "monitor":
+        if self.screen == "help":
+            self.draw_help()
+        elif self.screen == "monitor":
             self.draw_monitor()
         else:
             self.draw_services()
@@ -642,7 +679,16 @@ class App:
             self.tick += 1
             self.draw()
             k = self.scr.getch()
+            if self.screen == "help":
+                if k != -1:
+                    self.screen = self.prev_screen
+                    self.msg = ""
+                continue
             mon = self.screen == "monitor"
+            if k in (ord("h"), ord("H"), ord("?")):
+                self.prev_screen = self.screen
+                self.screen = "help"
+                continue
             if k == -1:
                 if mon and time.time() - self.last > MONITOR_SECS:
                     self.refresh_stats()

@@ -13,8 +13,16 @@ if [ ! -f "$CFG" ]; then
   python3 /opt/terminus-zero/terminus_zero_server.py --autoconfig
 else
   echo "Kept your existing $CFG"
-  echo "(to re-scan for services:  sudo python3 /opt/terminus-zero/terminus_zero_server.py --autoconfig)"
+  echo "(to re-scan for apps:  sudo terminus-scan)"
 fi
+
+cat > /usr/local/bin/terminus-scan <<'EOF'
+#!/bin/sh
+# terminus-scan - find apps for Terminus Zero and offer to turn hand-started ones into services
+[ "$(id -u)" = 0 ] || exec sudo "$0" "$@"
+exec /usr/bin/python3 /opt/terminus-zero/terminus_zero_server.py --autoconfig "$@"
+EOF
+chmod 755 /usr/local/bin/terminus-scan
 
 install -m 644 terminus-zero.service /etc/systemd/system/terminus-zero.service
 systemctl daemon-reload

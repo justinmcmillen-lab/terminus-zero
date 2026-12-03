@@ -54,8 +54,10 @@ Press **S** on the Cardputer. Terminus scans again, adds new apps, drops ones yo
 To run the same scan on Terminus (it can also turn hand-started apps into services):
 
 ```
-sudo python3 /opt/terminus-zero/terminus_zero_server.py --autoconfig
+sudo terminus-scan
 ```
+
+Forgot the command? Press **H** on the Cardputer: the help screen shows it.
 
 ### Changing the list by hand (optional)
 
@@ -116,6 +118,7 @@ terminus
 | `L` | **Lean mode**: stops every `~` service that's running |
 | `N` | **Normal**: starts back up only what Lean mode stopped |
 | `S` | **Scan** Terminus for new apps (and drop uninstalled ones) |
+| `H` | **Help**: all the keys, plus the `sudo terminus-scan` reminder |
 | `M` or Tab | switch between Services and Monitor |
 | `T` | next color theme |
 | `R` | refresh (Services refreshes every 10 seconds on its own, Monitor every 2) |

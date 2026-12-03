@@ -695,7 +695,7 @@ def scan(interactive=False, write=True, quiet=False):
     say(f"\n{len(keep)} services in the list: {len(added)} new, {len(removed)} removed")
     if loose_left:
         say("Started by hand (can't switch yet): " + ", ".join(loose_left))
-        say("Run  sudo python3 /opt/terminus-zero/terminus_zero_server.py --autoconfig  and answer Y.")
+        say("Run  sudo terminus-scan  and answer Y.")
     return {"ok": True, "added": added, "removed": [s.get("name", s["id"]) for s in removed],
             "loose": loose_left, "total": len(keep)}
 
