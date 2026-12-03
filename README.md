@@ -125,6 +125,21 @@ sudo terminus-lobby
 - **Added a game?** Run `sudo terminus-lobby` again.
 - **Change the title, add more extras or hide a folder:** edit `lobby.json`. It sits next to the games, or in `/opt/terminus-zero/lobby-config/` if the games live inside the container. Then run it again.
 
+## Games from GitHub (`terminus-games`)
+
+Put a game that lives in its own GitHub repo on the games server with one command:
+
+```
+sudo terminus-games add https://github.com/justinmcmillen-lab/Stay-Blurry.git
+sudo terminus-games add https://github.com/justinmcmillen-lab/Belt-Runner.git
+```
+
+- Each game is served at `http://terminus:8081/<folder>/`. The folder is the repo name in lowercase (`stay-blurry`, `belt-runner`), and the lobby is rebuilt for you.
+- **Updates are automatic.** A timer pulls every game from GitHub every 15 minutes, so a push shows up on Terminus by itself. To pull right away, run `sudo terminus-games update`.
+- `sudo terminus-games list` shows what it manages, and `sudo terminus-games remove <folder>` stops updating one.
+- Pond Drop can be managed the same way: `sudo terminus-games add https://github.com/justinmcmillen-lab/Pond-Drop-Primordia.git pond-drop`.
+- It works whether the games server uses a folder on Terminus or keeps the games inside the container. The `.git` folder is never copied to where the web server can see it.
+
 ## Keys
 
 | Key | Does |
