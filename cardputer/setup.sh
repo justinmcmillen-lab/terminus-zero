@@ -16,7 +16,18 @@ TOKEN=$(echo "$TOKEN" | tr -d '[:space:]')
 [ -n "$TOKEN" ] || { echo "No token entered. Run bash setup.sh again."; exit 1; }
 
 umask 077
-printf '{"url": "%s", "token": "%s"}\n' "$URL" "$TOKEN" > "$CFG"
+# Keep anything else already in the config (like the backup settings)
+python3 - "$CFG" "$URL" "$TOKEN" <<'EOF'
+import json, sys
+path, url, token = sys.argv[1:]
+try:
+    c = json.load(open(path))
+except (OSError, ValueError):
+    c = {}
+c.update(url=url, token=token)
+with open(path, "w") as f:
+    json.dump(c, f, indent=1)
+EOF
 echo "Saved $CFG"
 
 echo "Testing link to Terminus..."
@@ -40,5 +51,9 @@ EOF
 
 chmod +x terminus_zero.py 2>/dev/null
 echo
+if ! grep -q '"backup"' "$CFG" 2>/dev/null; then
+  read -r -p "Set up backups to Terminus too (B key)? [Y/n] " YN
+  case "$YN" in [nN]*) ;; *) bash ./setup-backup.sh; echo ;; esac
+fi
 echo "Add it to the home screen (and the terminus command):  sudo sh install.sh"
 echo "Or run it here:             python3 $(pwd)/terminus_zero.py"

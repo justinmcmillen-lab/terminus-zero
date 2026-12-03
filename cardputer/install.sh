@@ -55,6 +55,25 @@ exec /usr/bin/python3 /usr/share/APPLaunch/share/terminus-zero/terminus_zero.py 
 EOF
 chmod 755 /usr/local/bin/terminus
 
+echo "== Adding the 'terminus-backup' command (B key) =="
+command -v rsync >/dev/null || apt-get install -y rsync openssh-client
+install -m 755 "$HERE/terminus_backup.py" "$ROOT/share/terminus-zero/terminus_backup.py"
+cat > /usr/local/bin/terminus-backup <<EOF
+#!/bin/sh
+# terminus-backup - back up this CardputerZero to Terminus (settings: bash setup-backup.sh)
+exec /usr/bin/python3 /usr/share/APPLaunch/share/terminus-zero/terminus_backup.py --config "$USERHOME/.config/terminus-zero.json" "\$@"
+EOF
+chmod 755 /usr/local/bin/terminus-backup
+# Lets Terminus Zero start a backup without asking for a password (only this one command)
+SUDOERS=/etc/sudoers.d/terminus-backup
+echo "$APPUSER ALL=(root) NOPASSWD: /usr/local/bin/terminus-backup" > "$SUDOERS.tmp"
+chmod 440 "$SUDOERS.tmp"
+if visudo -cf "$SUDOERS.tmp" >/dev/null 2>&1; then
+  mv "$SUDOERS.tmp" "$SUDOERS"
+else
+  rm -f "$SUDOERS.tmp"; echo "(couldn't add the sudo rule - the B key will need the app run as root)"
+fi
+
 echo "== Permissions for $APPUSER (screen, keyboard) =="
 for g in video input; do
   getent group "$g" >/dev/null && usermod -aG "$g" "$APPUSER" || true
@@ -70,6 +89,8 @@ echo "Done! Terminus Zero is on the home screen."
 echo "In a terminal, just type:  terminus"
 if [ ! -f "$USERHOME/.config/terminus-zero.json" ]; then
   echo "You haven't connected it to Terminus yet - run:  bash setup.sh"
+elif ! grep -q '"backup"' "$USERHOME/.config/terminus-zero.json"; then
+  echo "To turn on backups (B key), run:  bash setup-backup.sh"
 fi
 echo "If the icon doesn't show up yet, restart:  sudo reboot"
 echo "Updating later:  git pull && sudo sh install.sh"

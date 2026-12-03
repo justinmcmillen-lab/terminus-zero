@@ -12,6 +12,7 @@ Keys
   L            Lean mode: stop everything marked "lean" (frees RAM)
   N            Normal: start back what Lean mode stopped
   S            Scan Terminus for new apps (and drop uninstalled ones)
+  B            Back up this Cardputer to Terminus (set up with setup-backup.sh)
   H or ?       help (keys, and how to set up apps started by hand)
   M or Tab     switch between Services and Monitor screens
   T            change color theme (matrix, cyber, amber, rainbow)
@@ -28,13 +29,18 @@ import curses
 import json
 import locale
 import os
+import queue
+import subprocess
 import sys
+import threading
 import time
 import urllib.error
 import urllib.request
 
 CONFIG = os.path.expanduser(os.environ.get("TZERO_CONFIG", "~/.config/terminus-zero.json"))
 THEME_FILE = os.path.join(os.path.dirname(CONFIG), "terminus-zero.theme")
+LAST_BACKUP = os.path.join(os.path.dirname(CONFIG), "terminus-zero.lastbackup")
+BACKUP_CMD = "/usr/local/bin/terminus-backup"
 REFRESH_SECS = 10
 MONITOR_SECS = 2
 
@@ -125,6 +131,15 @@ def uptime_str(s):
     h, s = divmod(s, 3600)
     m = s // 60
     return f"{d}d{h}h" if d else (f"{h}h{m}m" if h else f"{m}m")
+
+
+def ago(t):
+    s = int(time.time() - t)
+    if s < 3600:
+        return f"{max(1, s // 60)}m ago"
+    if s < 86400:
+        return f"{s // 3600}h ago"
+    return f"{s // 86400}d ago"
 
 
 def load_cfg():
@@ -414,6 +429,135 @@ class App:
             self.msg = "ERR " + str(e)[:50]
         self.refresh(quiet=True)
 
+    # ----------------------------------------------------------- backup
+    def backup(self):
+        """Back up the Cardputer to Terminus, with a live progress screen."""
+        try:
+            with open(CONFIG) as f:
+                bk = json.load(f).get("backup")
+        except (OSError, ValueError):
+            bk = None
+        if not bk:
+            self.msg = "ERR no backup setup: bash setup-backup.sh"
+            return
+        if not os.path.exists(BACKUP_CMD):
+            self.msg = "ERR run: sudo sh install.sh"
+            return
+        try:
+            last = "last " + ago(os.path.getmtime(LAST_BACKUP))
+        except OSError:
+            last = "first one"
+        if not self.confirm(f"backup? ({last})"):
+            self.msg = "aborted"
+            return
+
+        cmd = [BACKUP_CMD, "--machine"]
+        if os.geteuid() != 0:
+            cmd = ["sudo", "-n"] + cmd
+        st = {"target": bk.get("target", "?"), "dest": bk.get("dest", "?"), "step": "starting",
+              "pct": 0, "speed": "", "eta": "", "result": None, "kind": None, "t0": time.time()}
+        lines = queue.Queue()
+        try:
+            proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                    stdin=subprocess.DEVNULL, text=True, bufsize=1)
+        except OSError as e:
+            self.msg = "ERR " + str(e)[:50]
+            return
+
+        def reader():
+            for ln in proc.stdout:
+                lines.put(ln.rstrip("\n"))
+            lines.put(None)
+        threading.Thread(target=reader, daemon=True).start()
+
+        self.msg = "backing up..."
+        self.scr.timeout(250)
+        done = False
+        while True:
+            try:
+                while True:
+                    ln = lines.get_nowait()
+                    if ln is None:
+                        done = True
+                        break
+                    kind, _, text = ln.partition(" ")
+                    if kind == "@step":
+                        st["step"] = text
+                    elif kind == "@pct":
+                        p = (text.split() + ["0", "", ""])[:3]
+                        st["pct"], st["speed"], st["eta"] = int(p[0]), p[1], p[2]
+                    elif kind in ("@ok", "@warn", "@err"):
+                        st["kind"], st["result"] = kind[1:], text
+                    elif "password is required" in ln or "a terminal is required" in ln:
+                        st["kind"], st["result"] = "err", "no sudo rule: run sudo sh install.sh"
+                    elif ln.strip() and not st["result"]:
+                        st["step"] = ln.strip()[:60]
+            except queue.Empty:
+                pass
+            if done:
+                proc.wait()
+                if not st["result"]:
+                    st["kind"] = "err"
+                    st["result"] = f"backup stopped (code {proc.returncode})"
+                break
+            self.tick += 1
+            self.draw_backup(st)
+            k = self.scr.getch()
+            if k in (ord("q"), ord("Q"), 27) and proc.poll() is None:
+                self.msg = "cancel backup? [y/n]"
+                self.draw_backup(st)
+                self.scr.timeout(-1)
+                if self.scr.getch() in (ord("y"), ord("Y")):
+                    proc.terminate()
+                    st["step"] = "cancelling..."
+                self.msg = "backing up..."
+                self.scr.timeout(250)
+
+        if st["kind"] in ("ok", "warn"):
+            try:
+                with open(LAST_BACKUP, "w") as f:
+                    f.write(st["result"] + "\n")
+            except OSError:
+                pass
+            st["pct"] = 100
+        self.msg = ("backup ok" if st["kind"] == "ok" else
+                    "backup done w/ warnings" if st["kind"] == "warn" else
+                    "ERR " + st["result"])[:70]
+        self.draw_backup(st, finished=True)
+        self.scr.timeout(-1)
+        self.scr.getch()
+        self.scr.timeout(500)
+        self.refresh(quiet=True)
+
+    def draw_backup(self, st, finished=False):
+        self.scr.erase()
+        h, w = self.scr.getmaxyx()
+        state = {"ok": "DONE", "warn": "DONE!", "err": "FAILED"}.get(st["kind"], "RUNNING")
+        self.title_bar("BAK", state)
+        self.put(1, 0, "TO ", self.c("accent", curses.A_BOLD))
+        self.put(1, 3, st["target"][: w - 4], self.c("text"))
+        self.put(2, 3, st["dest"][: w - 4], self.c("dim"))
+        self.put(3, 0, "DO ", self.c("accent", curses.A_BOLD))
+        spin = "|/-\\"[self.tick % 4] if not finished else CARET
+        self.put(3, 3, f"{spin} {st['step']}"[: w - 4], self.c("text"))
+        pct = st["pct"]
+        label = f" {pct:3d}%"
+        self.bar(4, 0, w - len(label) - 1, pct / 100)
+        self.put(4, w - len(label) - 1, label, self.c("ok" if pct == 100 else "text", curses.A_BOLD))
+        el = int(time.time() - st["t0"])
+        info = f"{st['speed']:<11} left {st['eta'] or '-':<8} {el // 60}:{el % 60:02d}"
+        self.put(5, 0, info[: w - 1], self.c("dim"))
+        if st["result"]:
+            role = {"ok": "ok", "warn": "warn"}.get(st["kind"], "bad")
+            text = st["result"]
+            for i in range(3):          # wrap the result over up to 3 lines
+                if not text or 6 + i >= h - 2:
+                    break
+                self.put(6 + i, 0, text[: w - 1], self.c(role, curses.A_BOLD if i == 0 else 0))
+                text = text[w - 1:]
+        self.prompt_line()
+        self.key_bar([("ANY", "back")] if finished else [("Q", "cancel")])
+
     # ------------------------------------------------------ draw helpers
     def put(self, y, x, text, attr=0):
         h, w = self.scr.getmaxyx()
@@ -531,7 +675,7 @@ class App:
 
         self.prompt_line()
         self.key_bar([("ENT", "tgl"), ("L", "lean"), ("N", "norm"), ("S", "scan"),
-                      ("H", "help"), ("Q", "quit")])
+                      ("B", "bak"), ("H", "help")])
 
     # ----------------------------------------------------- monitor screen
     def draw_monitor(self):
@@ -631,7 +775,8 @@ class App:
             self.graph(y, x, w - x - 1, 1, both, maxval=max(both + [1]))
 
         self.prompt_line()
-        self.key_bar([("Z", "svc"), ("T", "thm"), ("R", "rfsh"), ("H", "help"), ("Q", "quit")])
+        self.key_bar([("Z", "svc"), ("T", "thm"), ("R", "rfsh"), ("B", "bak"), ("H", "help"),
+                      ("Q", "quit")])
 
     # -------------------------------------------------------- help screen
     def draw_help(self):
@@ -643,6 +788,7 @@ class App:
             [("Z", "services"), ("C", "monitor"), ("ENT", "on/off")],
             [("L", "lean"), ("N", "normal"), ("S", "scan")],
             [("T", "theme"), ("R", "refresh"), ("Q", "quit")],
+            [("B", "backup"), ("M", "switch"), ("H", "help")],
         ]
         y = 1
         for row in rows:
@@ -700,6 +846,8 @@ class App:
                 return
             elif k in (ord("t"), ord("T")):
                 self.next_theme()
+            elif k in (ord("b"), ord("B")):
+                self.backup()
             elif k in KEYS_SERVICES and not mon or k in KEYS_MONITOR and mon:
                 continue                          # already on that screen
             elif k in (ord("m"), ord("M"), 9) + KEYS_SERVICES + KEYS_MONITOR:

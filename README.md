@@ -26,7 +26,7 @@ Press **M** (or Tab) for the **Monitor** screen:
 | Folder | Goes on | What it does |
 |---|---|---|
 | `server/` | Terminus | Small web service on port 8765. It only touches the services listed in its config, and every request needs your token. |
-| `cardputer/` | CardputerZero | The app. |
+| `cardputer/` | CardputerZero | The app, plus the `terminus-backup` command for the B key. |
 
 Both are plain Python 3, so there's nothing to install.
 
@@ -108,6 +108,48 @@ terminus
 
 **Updating:** run `git pull && sudo sh install.sh` in `terminus-zero/cardputer`. Your settings and theme are kept.
 
+## 3. Backups (B key)
+
+Press **B** and the Cardputer backs itself up to Terminus. You'll see a progress bar, the speed, the time left, and how many files were sent.
+
+**What gets saved:** `/home` (your apps: Gravy, Pocket Sand, ZeroClaw and the rest), `/root`, `/etc` (Wi-Fi and system settings), `/opt`, `/usr/local`, the launcher with your themes and splash screens (`/usr/share/APPLaunch`), your cron jobs and a list of every installed package. Caches and trash are skipped.
+
+**How it's stored:** each backup is a dated folder on Terminus, and `latest` always points to the newest one. Files that didn't change are shared with the backup before, so every folder is a full copy but only the changes take new space. The oldest backups are deleted once you have more than 7 (you can change that number).
+
+```
+/srv/backups/cardputer/2026-12-03_0045/home/...
+/srv/backups/cardputer/latest -> 2026-12-03_0045
+```
+
+**Set it up once** on the Cardputer (without sudo):
+
+```
+cd terminus-zero/cardputer
+bash setup-backup.sh
+sudo sh install.sh
+```
+
+It asks for your Terminus username, makes an SSH key if you don't have one and puts it on Terminus. That's the only time you type your Terminus password. If `/srv/backups/cardputer` already exists and you can write to it, it's used. Otherwise the backups go in `backups/cardputer` in your home folder on Terminus. `install.sh` adds the `terminus-backup` command and a sudo rule that lets Terminus Zero run that one command without a password. Terminus needs `rsync` (`sudo apt install rsync`).
+
+**From a terminal:** `sudo terminus-backup` does the same backup with a text progress bar.
+
+**Getting files back:** copy them from Terminus, for example to restore Gravy's folder:
+
+```
+sudo rsync -a YOURUSER@terminus:/srv/backups/cardputer/latest/home/pi/Gravy/ /home/pi/Gravy/
+```
+
+To reinstall every program after a fresh install, use the saved package list:
+
+```
+sudo dpkg --set-selections < installed-packages.txt && sudo apt-get dselect-upgrade
+```
+
+(The package list is in `var/backups/` inside each backup.)
+
+- Press **Q** during a backup to cancel. The half-done copy is never marked `latest`.
+- The backup includes ZeroClaw's API key and your Wi-Fi passwords, so keep the backup folder private and out of any public repo.
+
 ## Games lobby (TERMINUS ARCADE)
 
 ![Games lobby](screenshots/lobby.png)
@@ -150,6 +192,7 @@ sudo terminus-games add https://github.com/justinmcmillen-lab/Belt-Runner.git
 | `L` | **Lean mode**: stops every `~` service that's running |
 | `N` | **Normal**: starts back up only what Lean mode stopped |
 | `S` | **Scan** Terminus for new apps (and drop uninstalled ones) |
+| `B` | **Backup**: back up the Cardputer to Terminus (see section 3) |
 | `H` | **Help**: all the keys, plus the `sudo terminus-scan` reminder |
 | `M` or Tab | switch between Services and Monitor |
 | `T` | next color theme |
