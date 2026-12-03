@@ -92,7 +92,7 @@ sudo sh install.sh
 In any terminal on the Cardputer (or over SSH), just type:
 
 ```
-tz
+terminus
 ```
 
 **Updating:** run `git pull && sudo sh install.sh` in `terminus-zero/cardputer`. Your settings and theme are kept.

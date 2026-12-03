@@ -45,14 +45,15 @@ Icon=share/images/terminus-zero.png
 Terminal=false
 EOF
 
-echo "== Adding the 'tz' command for terminals =="
-cat > /usr/local/bin/tz <<EOF
+echo "== Adding the 'terminus' command for terminals =="
+rm -f /usr/local/bin/tz   # older name
+cat > /usr/local/bin/terminus <<EOF
 #!/bin/sh
-# tz - run Terminus Zero in this terminal (tz --fb draws on the LCD instead)
+# terminus - run Terminus Zero in this terminal (terminus --fb draws on the LCD instead)
 export TZERO_CONFIG="\${TZERO_CONFIG:-$USERHOME/.config/terminus-zero.json}"
 exec /usr/bin/python3 /usr/share/APPLaunch/share/terminus-zero/terminus_zero.py "\$@"
 EOF
-chmod 755 /usr/local/bin/tz
+chmod 755 /usr/local/bin/terminus
 
 echo "== Permissions for $APPUSER (screen, keyboard) =="
 for g in video input; do
@@ -66,7 +67,7 @@ udevadm trigger --subsystem-match=backlight 2>/dev/null || true
 
 echo
 echo "Done! Terminus Zero is on the home screen."
-echo "In a terminal, just type:  tz"
+echo "In a terminal, just type:  terminus"
 if [ ! -f "$USERHOME/.config/terminus-zero.json" ]; then
   echo "You haven't connected it to Terminus yet - run:  bash setup.sh"
 fi
