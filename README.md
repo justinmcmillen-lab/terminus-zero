@@ -112,15 +112,16 @@ terminus
 
 ![Games lobby](screenshots/lobby.png)
 
-A lobby page for the `games` web server, so `http://terminus:8081/` shows a menu of every game instead of "403 Forbidden". Build it on Terminus:
+A cyberpunk arcade lobby for the `games` web server, so `http://terminus:8081/` shows a neon city full of game signs instead of "403 Forbidden". A rainy skyline with a synthwave sun, lit windows, blinking antennas and neon signs on the buildings sits behind a flickering **TERMINUS ARCADE** sign. Every game hangs as its own neon sign. Build it on Terminus:
 
 ```
 sudo terminus-lobby
 ```
 
-- It finds every game folder (any folder with an `index.html`) and takes each game's name, description, icon and color from its own page. Games without an icon get a big glowing letter.
-- **Dusty Gulch** runs on its own port (8080), so it's listed as an extra. Its light shows green when it's on and red when Terminus Zero has it switched off.
-- The arrow keys move between games, which makes it work with a PS5 controller in the PS5's browser.
+- It finds every game folder (any folder with an `index.html`) and takes each game's name, description, icon and color from its own page.
+- **Logos:** Pond Drop and Dusty Gulch have hand-drawn neon logos: a drop of pond water with microbes swimming in it, and a Vegas-style arrow sign with chasing bulbs and a cactus. Other games get their icon in a neon frame, or their name as a neon sign. Want your own? Put a `logo.svg` or `logo.png` in the game's folder.
+- **Dusty Gulch** runs on its own port (8080), so it's listed as an extra. Its sign says **OPEN** when it's running. When Terminus Zero switches it off, the sign goes dark and says **CLOSED**.
+- The arrow keys move between games, which makes it work with a PS5 controller in the PS5's browser. It fits phones too, and it calms down (no rain or flicker) on devices set to reduce motion.
 - **Added a game?** Run `sudo terminus-lobby` again.
 - **Change the title, add more extras or hide a folder:** edit `lobby.json`. It sits next to the games, or in `/opt/terminus-zero/lobby-config/` if the games live inside the container. Then run it again.
 
