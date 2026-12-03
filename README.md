@@ -108,6 +108,22 @@ terminus
 
 **Updating:** run `git pull && sudo sh install.sh` in `terminus-zero/cardputer`. Your settings and theme are kept.
 
+## Games lobby (TERMINUS ARCADE)
+
+![Games lobby](screenshots/lobby.png)
+
+A lobby page for the `games` web server, so `http://terminus:8081/` shows a menu of every game instead of "403 Forbidden". Build it on Terminus:
+
+```
+sudo terminus-lobby
+```
+
+- It finds every game folder (any folder with an `index.html`) and takes each game's name, description, icon and color from its own page. Games without an icon get a big glowing letter.
+- **Dusty Gulch** runs on its own port (8080), so it's listed as an extra. Its light shows green when it's on and red when Terminus Zero has it switched off.
+- The arrow keys move between games, which makes it work with a PS5 controller in the PS5's browser.
+- **Added a game?** Run `sudo terminus-lobby` again.
+- **Change the title, add more extras or hide a folder:** edit `lobby.json`. It sits next to the games, or in `/opt/terminus-zero/lobby-config/` if the games live inside the container. Then run it again.
+
 ## Keys
 
 | Key | Does |

@@ -24,6 +24,15 @@ exec /usr/bin/python3 /opt/terminus-zero/terminus_zero_server.py --autoconfig "$
 EOF
 chmod 755 /usr/local/bin/terminus-scan
 
+install -m 755 ../lobby/make_lobby.py /opt/terminus-zero/make_lobby.py
+cat > /usr/local/bin/terminus-lobby <<EOF
+#!/bin/sh
+# terminus-lobby - rebuild the TERMINUS ARCADE lobby page for the games server
+[ "\$(id -u)" = 0 ] || exec sudo "\$0" "\$@"
+exec /usr/bin/python3 /opt/terminus-zero/make_lobby.py "\$@"
+EOF
+chmod 755 /usr/local/bin/terminus-lobby
+
 install -m 644 terminus-zero.service /etc/systemd/system/terminus-zero.service
 systemctl daemon-reload
 systemctl enable terminus-zero
