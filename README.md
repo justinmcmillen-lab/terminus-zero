@@ -36,15 +36,17 @@ cd terminus-zero/server
 sudo bash install.sh
 ```
 
-It prints a **token**. Keep it, because the Cardputer needs it.
+The installer finds your services by itself (Pond Drop, Dusty Gulch, Ragnar, N.O.M.A.D., the websites, Reticulum and the tally book), whether they run as systemd services, Docker containers or Docker Compose projects. It writes the list and prints a **token** at the end. Keep the token, because the Cardputer needs it.
 
-Next, find the real names of your services:
+If an app shows as **LOOSE**, it's running but was started by hand (in a terminal, tmux or screen), so Terminus Zero can't switch it yet. It needs a small systemd service first. Paste the installer output to Claude and it can write them.
+
+Installed something new later? Re-scan (it keeps your token):
 
 ```
-sudo python3 /opt/terminus-zero/terminus_zero_server.py --discover
+sudo python3 /opt/terminus-zero/terminus_zero_server.py --autoconfig
 ```
 
-This lists the running systemd services, all Docker containers (CasaOS apps show up here), and which ports they use. Then edit the list:
+### Changing the list by hand (optional)
 
 ```
 sudo nano /etc/terminus-zero/config.json
@@ -53,37 +55,31 @@ sudo nano /etc/terminus-zero/config.json
 Each entry looks like this:
 
 ```json
-{ "id": "ponddrop", "name": "Pond Drop", "kind": "systemd", "target": "ponddrop.service", "lean": true }
+{ "id": "ponddrop", "name": "Pond Drop", "kind": "systemd", "target": "pond-drop.service", "lean": true }
 ```
 
-- `kind` tells the app how the service runs. Use `systemd` for a systemd service (`target` = the unit name), `docker` for a single container (`target` = the container name, which is how CasaOS apps run), or `compose` for a Docker Compose project such as N.O.M.A.D. (`target` = the folder that holds its compose file).
+- `kind` tells the app how the service runs. Use `systemd` for a systemd service (`target` = the unit name), `docker` for a single container (`target` = the container name), or `compose` for a Docker Compose project such as N.O.M.A.D. or a CasaOS app (`target` = the project name).
 - `"lean": true` means Lean mode will stop it.
 - `"locked": true` means it can't be turned off from the Cardputer (good for the websites).
-- Delete any example entries you don't have.
 
-The config is re-read on every request, so you don't need to restart anything after editing it.
+The config is re-read on every request, so you don't need to restart anything after editing it. To see everything running on Terminus, use `--discover` instead of `--autoconfig`.
 
 ## 2. Set up the CardputerZero
 
 ```
 git clone https://github.com/justinmcmillen-lab/terminus-zero.git
 cd terminus-zero/cardputer
+bash setup.sh
 ```
 
-Then create the config:
+It asks two things:
 
-```
-mkdir -p ~/.config
-nano ~/.config/terminus-zero.json
-```
+1. **Terminus address.** Press Enter to use `terminus` (works when the Cardputer is on Tailscale), or type Terminus's Wi-Fi IP, such as `192.168.1.50`. Run `hostname -I` on Terminus to find it.
+2. **Token.** Type the one the installer printed.
 
-```json
-{"url": "http://terminus:8765", "token": "PASTE-TOKEN-HERE"}
-```
+It then tests the link and says `[ OK ]` or tells you what's wrong. Run `bash setup.sh` again any time to change either one.
 
-`terminus` works if the Cardputer is on Tailscale. If it isn't, use Terminus's home Wi-Fi IP, for example `http://192.168.1.50:8765`.
-
-Run it from the `cardputer` folder:
+Start the app from the `cardputer` folder:
 
 ```
 python3 terminus_zero.py

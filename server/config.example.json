@@ -6,7 +6,7 @@
     { "id": "ponddrop", "name": "Pond Drop",   "kind": "systemd", "target": "ponddrop.service",  "lean": true },
     { "id": "gulch",    "name": "Dusty Gulch", "kind": "systemd", "target": "dustygulch.service", "lean": true },
     { "id": "ragnar",   "name": "Ragnar",      "kind": "systemd", "target": "ragnar.service",    "lean": true },
-    { "id": "nomad",    "name": "N.O.M.A.D.",  "kind": "compose", "target": "/opt/project-nomad", "lean": false },
+    { "id": "nomad",    "name": "N.O.M.A.D.",  "kind": "compose", "target": "project-nomad", "lean": false },
     { "id": "caddy",    "name": "Websites",    "kind": "systemd", "target": "caddy.service",     "locked": true },
     { "id": "rns",      "name": "Reticulum",   "kind": "systemd", "target": "rnsd.service",      "lean": false }
   ]

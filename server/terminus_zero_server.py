@@ -241,8 +241,11 @@ def docker_status(name):
     return status == "running", status, mem
 
 
-def compose_containers(path):
-    code, out = run(["docker", "compose", "--project-directory", path, "ps", "-a", "-q"])
+def compose_containers(target):
+    """Containers of a Docker Compose project. target = project name, or its folder."""
+    label = ("com.docker.compose.project.working_dir=" if target.startswith("/")
+             else "com.docker.compose.project=") + target
+    code, out = run(["docker", "ps", "-a", "-q", "--filter", "label=" + label])
     return out.split() if code == 0 else []
 
 
@@ -276,9 +279,11 @@ def service_action(s, action):
         return run(["systemctl", action, target], timeout=120)
     if kind == "docker":
         return run(["docker", action, target], timeout=120)
-    # compose
-    verb = {"start": "start", "stop": "stop", "restart": "restart"}[action]
-    return run(["docker", "compose", "--project-directory", target, verb], timeout=180)
+    # compose: act on every container in the project (no compose plugin needed)
+    ids = compose_containers(target)
+    if not ids:
+        return 1, f"no containers found for compose project {target}"
+    return run(["docker", action] + ids, timeout=180)
 
 
 # ------------------------------------------------------------- endpoints
@@ -410,9 +415,122 @@ def discover():
     print(out)
 
 
+# ------------------------------------------------------------ autoconfig
+# (id, display name, regex to look for, stopped by Lean mode, locked on)
+KNOWN_APPS = [
+    ("ponddrop", "Pond Drop", r"pond", True, False),
+    ("gulch", "Dusty Gulch", r"gulch|dusty", True, False),
+    ("ragnar", "Ragnar", r"ragnar", True, False),
+    ("nomad", "N.O.M.A.D.", r"nomad", False, False),
+    ("websites", "Websites", r"caddy", False, True),
+    ("reticulum", "Reticulum", r"rnsd|reticulum", False, False),
+    ("tallybook", "Tally Book", r"tally", False, True),
+]
+
+
+def _systemd_units():
+    units = set()
+    for cmd in (["systemctl", "list-units", "--type=service", "--all", "--no-legend", "--plain", "--no-pager"],
+                ["systemctl", "list-unit-files", "--type=service", "--no-legend", "--no-pager"]):
+        code, out = run(cmd)
+        if code == 0:
+            for line in out.splitlines():
+                parts = line.split()
+                if parts and parts[0].endswith(".service") and "@" not in parts[0]:
+                    units.add(parts[0])
+    units.discard("terminus-zero.service")
+    return sorted(units)
+
+
+def _docker_containers():
+    code, out = run(["docker", "ps", "-a", "--format",
+                     '{{.Names}}\t{{.Label "com.docker.compose.project"}}'])
+    if code != 0:
+        return []
+    rows = []
+    for line in out.splitlines():
+        name, _, project = line.partition("\t")
+        rows.append((name.strip(), project.strip()))
+    return rows
+
+
+def _processes():
+    code, out = run(["ps", "-eo", "args="])
+    return out.splitlines() if code == 0 else []
+
+
+def autoconfig(write=True):
+    import re
+    import secrets
+    units = _systemd_units()
+    containers = _docker_containers()
+    projects = sorted({p for _, p in containers if p})
+    procs = _processes()
+
+    services, missing = [], []
+    for sid, name, pat, lean, locked in KNOWN_APPS:
+        rx = re.compile(pat, re.I)
+        entry = None
+        proj = next((p for p in projects if rx.search(p)), None)
+        if proj:
+            entry = {"kind": "compose", "target": proj}
+        else:
+            cont = next((n for n, _ in containers if rx.search(n)), None)
+            if cont:
+                entry = {"kind": "docker", "target": cont}
+            else:
+                unit = next((u for u in units if rx.search(u)), None)
+                if unit:
+                    entry = {"kind": "systemd", "target": unit}
+        if entry:
+            e = {"id": sid, "name": name, **entry}
+            if lean:
+                e["lean"] = True
+            if locked:
+                e["locked"] = True
+            services.append(e)
+            print(f"  found  {name:<12} -> {entry['kind']}: {entry['target']}")
+        else:
+            running_loose = [p for p in procs if rx.search(p) and "terminus_zero" not in p]
+            if running_loose:
+                missing.append((name, running_loose[0][:70]))
+                print(f"  LOOSE  {name:<12} is running but not as a service: {running_loose[0][:60]}")
+            else:
+                print(f"  -      {name:<12} not on this machine (skipped)")
+
+    try:
+        with open(CONFIG_PATH) as f:
+            old = json.load(f)
+    except (OSError, ValueError):
+        old = {}
+    cfg = {
+        "token": old.get("token") or secrets.token_urlsafe(24),
+        "bind": old.get("bind", "0.0.0.0"),
+        "port": old.get("port", 8765),
+        "services": services,
+    }
+    if write:
+        os.makedirs(os.path.dirname(CONFIG_PATH), exist_ok=True)
+        if old:
+            with open(CONFIG_PATH + ".bak", "w") as f:
+                json.dump(old, f, indent=2)
+        fd = os.open(CONFIG_PATH, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w") as f:
+            json.dump(cfg, f, indent=2)
+        print(f"\nWrote {CONFIG_PATH} with {len(services)} services"
+              + (" (old one saved as config.json.bak)" if old else ""))
+    if missing:
+        print("\nLOOSE apps were started by hand (terminal/tmux/screen), so Terminus Zero")
+        print("can't switch them yet. Each needs a small systemd service; Claude can write")
+        print("them if you paste this output.")
+    return cfg
+
+
 def main():
     if "--discover" in sys.argv:
         return discover()
+    if "--autoconfig" in sys.argv:
+        return autoconfig()
     cfg = load_config()
     host = cfg.get("bind", "0.0.0.0")
     port = int(cfg.get("port", 8765))
