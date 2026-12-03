@@ -11,6 +11,7 @@ Keys
   Enter        turn selected on/off (asks y/n before stopping)
   L            Lean mode: stop everything marked "lean" (frees RAM)
   N            Normal: start back what Lean mode stopped
+  S            Scan Terminus for new apps (and drop uninstalled ones)
   M or Tab     switch between Services and Monitor screens
   T            change color theme (matrix, cyber, amber, rainbow)
   R            refresh now      Q / Esc     quit
@@ -390,6 +391,25 @@ class App:
             self.msg = "ERR " + str(e)[:50]
         self.refresh(quiet=True)
 
+    def scan(self):
+        self.busy("scanning terminus...")
+        try:
+            r = api("POST", "/scan", timeout=90)
+            if not r.get("ok"):
+                self.msg = "ERR " + r.get("error", "scan failed")
+            else:
+                parts = []
+                if r.get("added"):
+                    parts.append("+" + ", ".join(r["added"]))
+                if r.get("removed"):
+                    parts.append("-" + ", ".join(r["removed"]))
+                if r.get("loose"):
+                    parts.append("by hand: " + ", ".join(r["loose"]))
+                self.msg = "scan: " + ("; ".join(parts) if parts else "nothing new")
+        except Exception as e:
+            self.msg = "ERR " + str(e)[:50]
+        self.refresh(quiet=True)
+
     # ------------------------------------------------------ draw helpers
     def put(self, y, x, text, attr=0):
         h, w = self.scr.getmaxyx()
@@ -506,7 +526,7 @@ class App:
                 self.put(y, 12 + name_w, mb(s["mem"]), self.c("dim") if not selected else base)
 
         self.prompt_line()
-        self.key_bar([("ENT", "tgl"), ("L", "lean"), ("N", "norm"), ("M", "mon"),
+        self.key_bar([("ENT", "tgl"), ("L", "lean"), ("N", "norm"), ("S", "scan"),
                       ("T", "thm"), ("Q", "quit")])
 
     # ----------------------------------------------------- monitor screen
@@ -658,6 +678,8 @@ class App:
                 self.lean()
             elif k in (ord("n"), ord("N")):
                 self.restore()
+            elif k in (ord("s"), ord("S")):
+                self.scan()
             elif k in (ord("r"), ord("R")):
                 self.busy("resyncing...")
                 self.refresh()

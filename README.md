@@ -38,11 +38,20 @@ cd terminus-zero/server
 sudo bash install.sh
 ```
 
-The installer finds your services by itself (Pond Drop, Dusty Gulch, Ragnar, N.O.M.A.D., the websites, Reticulum and the tally book), whether they run as systemd services, Docker containers or Docker Compose projects. It writes the list and prints a **token** at the end. Keep the token, because the Cardputer needs it.
+The installer finds your apps by itself and prints a **token** at the end. Keep the token, because the Cardputer needs it.
+
+**What it finds:**
+- Your known apps by their real names: Pond Drop, Dusty Gulch, Ragnar, Uptime Kuma, N.O.M.A.D., the websites, Reticulum and the tally book. It finds them whether they run as services, Docker containers or Compose projects, and even when the container has a different name (Pond Drop lives in the `games` container).
+- Every other Docker container, which covers all CasaOS apps.
+- Any systemd service you've set up yourself. System services (ssh, Docker, CasaOS and anything installed as a Debian package) are left out.
 
 If an app was **started by hand** (in a terminal, tmux or screen), the scan shows it as **LOOSE** and asks whether to turn it into a service. Answer **Y** and it does the work for you: it writes the systemd service, stops the hand-started copy and starts the service. From then on, Terminus Zero can switch it on and off, and it also comes back by itself after a reboot.
 
-Installed something new later? Re-scan (it keeps your token):
+### Installed something new?
+
+Press **S** on the Cardputer. Terminus scans again, adds new apps, drops ones you've uninstalled and shows what changed (for example `scan: +Jellyfin`). Your names and Lean/locked settings are kept. New apps start out **not** in Lean mode.
+
+To run the same scan on Terminus (it can also turn hand-started apps into services):
 
 ```
 sudo python3 /opt/terminus-zero/terminus_zero_server.py --autoconfig
@@ -106,6 +115,7 @@ terminus
 | Enter | turn the selected service on or off (asks y/n before stopping) |
 | `L` | **Lean mode**: stops every `~` service that's running |
 | `N` | **Normal**: starts back up only what Lean mode stopped |
+| `S` | **Scan** Terminus for new apps (and drop uninstalled ones) |
 | `M` or Tab | switch between Services and Monitor |
 | `T` | next color theme |
 | `R` | refresh (Services refreshes every 10 seconds on its own, Monitor every 2) |

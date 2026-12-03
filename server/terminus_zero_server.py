@@ -14,6 +14,7 @@ Python standard library only - nothing to install.
 """
 import hmac
 import json
+import re
 import os
 import subprocess
 import sys
@@ -382,6 +383,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, do_lean(cfg))
             if parts == ["restore"]:
                 return self.send(200, do_restore(cfg))
+            if parts == ["scan"]:
+                return self.send(200, scan(quiet=True))
             if len(parts) == 3 and parts[0] == "service" and parts[2] in ("start", "stop", "restart"):
                 s = next((x for x in cfg["services"] if x["id"] == parts[1]), None)
                 if not s:
@@ -546,68 +549,140 @@ def adopt(proc, sid, name):
     return {"kind": "systemd", "target": unit}
 
 
-def autoconfig(write=True):
-    import re
+# system pieces that never belong in the list
+SKIP_UNITS = re.compile(r"^(terminus-zero|casaos|docker|containerd|tailscaled|ssh|sshd|smbd|nmbd|"
+                        r"systemd-|getty|networking|NetworkManager|wpa_supplicant|cron|rsyslog|"
+                        r"dbus|polkit|udisks|avahi|cups|bluetooth|ModemManager|lightdm|gdm|sddm)", re.I)
+
+
+def _own_units():
+    """systemd services you (or Claude) made by hand: files in /etc/systemd/system
+    that no Debian package installed."""
+    out = []
+    try:
+        names = os.listdir(UNIT_DIR)
+    except OSError:
+        return out
+    for n in sorted(names):
+        path = os.path.join(UNIT_DIR, n)
+        if not n.endswith(".service") or "@" in n or os.path.islink(path) or SKIP_UNITS.match(n):
+            continue
+        code, _ = run(["dpkg", "-S", path])
+        if code != 0:                    # not from a package -> hand-made
+            out.append(n)
+    return out
+
+
+def _exists(svc):
+    kind, target = svc["kind"], svc["target"]
+    if kind == "systemd":
+        code, out = run(["systemctl", "show", target, "-p", "LoadState"])
+        return code == 0 and "not-found" not in out
+    if kind == "docker":
+        return run(["docker", "inspect", "-f", "{{.Id}}", target])[0] == 0
+    return bool(compose_containers(target))
+
+
+def _pretty(name):
+    name = re.sub(r"\.service$", "", name)
+    name = re.sub(r"[-_.]+", " ", name).strip()
+    return name[:1].upper() + name[1:] if name else name
+
+
+def scan(interactive=False, write=True, quiet=False):
+    """Find apps on Terminus and merge them into the config.
+    Keeps your edits (names, lean, locked), adds anything new, drops apps that
+    no longer exist. With interactive=True it offers to turn hand-started apps
+    into services."""
     import secrets
+    say = (lambda *a: None) if quiet else print
     units = _systemd_units()
     containers = _docker_containers()
     projects = sorted({p for _, p, _ in containers if p})
     procs = [p for p in _processes() if "terminus_zero" not in p["cmd"]]
-
-    services, still_loose = [], []
-    for sid, name, pat, lean, locked in KNOWN_APPS:
-        rx = re.compile(pat, re.I)
-        # every match, then prefer one that is actually running right now
-        cands = ([{"kind": "compose", "target": p} for p in projects if rx.search(p)]
-                 + [{"kind": "docker", "target": n} for n, proj, serves in containers
-                    if (rx.search(n) or rx.search(serves)) and not (proj and rx.search(proj))]
-                 + [{"kind": "systemd", "target": u} for u in units if rx.search(u)])
-        # a program already run by a systemd service counts as that service
-        for p in procs:
-            if p["unit"] and (rx.search(p["cmd"]) or rx.search(p["cwd"])):
-                c = {"kind": "systemd", "target": p["unit"]}
-                if c not in cands:
-                    cands.append(c)
-        running = [c for c in cands if service_status(c)[0]]
-        entry = running[0] if running else (cands[0] if cands else None)
-        loose = [p for p in procs if not p["unit"] and (rx.search(p["cmd"]) or rx.search(p["cwd"]))
-                 and not p["cmd"].startswith(("sudo ", "-bash", "bash", "sh ", "tmux", "screen", "SCREEN"))]
-        loose.sort(key=lambda p: not rx.search(p["cmd"]))     # command-line matches first
-        if entry and not running and loose:
-            print(f"  note   {name:<12} skipped {entry['kind']}: {entry['target']} (stopped leftover)")
-            entry = None
-        if not entry and loose:
-            p = loose[0]
-            print(f"  LOOSE  {name:<12} started by hand: {p['cmd'][:58]}")
-            if _ask(f"         Turn {name} into a service so Terminus Zero can switch it?"):
-                entry = adopt(p, sid, name)
-            else:
-                still_loose.append(name)
-                continue
-        if entry:
-            if len(cands) > 1:
-                others = ", ".join(c["target"] for c in cands if c != entry)
-                print(f"  note   {name:<12} also matched: {others}")
-            e = {"id": sid, "name": name, **entry}
-            if lean:
-                e["lean"] = True
-            if locked:
-                e["locked"] = True
-            services.append(e)
-            print(f"  found  {name:<12} -> {entry['kind']}: {entry['target']}")
-        else:
-            print(f"  -      {name:<12} not on this machine (skipped)")
 
     try:
         with open(CONFIG_PATH) as f:
             old = json.load(f)
     except (OSError, ValueError):
         old = {}
+    keep, removed = [], []
+    for svc in old.get("services", []):
+        (keep if _exists(svc) else removed).append(svc)
+    for svc in removed:
+        say(f"  gone   {svc.get('name', svc['id']):<12} ({svc['kind']}: {svc['target']}) - removed")
+    have = {(s["kind"], s["target"]) for s in keep}
+    ids = {s["id"] for s in keep}
+    added, loose_left = [], []
+
+    def add(sid, name, entry, lean=False, locked=False):
+        if (entry["kind"], entry["target"]) in have:
+            return
+        base, n = sid, 2
+        while sid in ids:
+            sid, n = f"{base}{n}", n + 1
+        e = {"id": sid, "name": name, **entry}
+        if lean:
+            e["lean"] = True
+        if locked:
+            e["locked"] = True
+        keep.append(e)
+        have.add((entry["kind"], entry["target"]))
+        ids.add(sid)
+        added.append(name)
+        say(f"  new    {name:<12} -> {entry['kind']}: {entry['target']}")
+
+    # 1) apps we know by name (nice names + Lean settings)
+    for sid, name, pat, lean, locked in KNOWN_APPS:
+        rx = re.compile(pat, re.I)
+        cands = ([{"kind": "compose", "target": p} for p in projects if rx.search(p)]
+                 + [{"kind": "docker", "target": n} for n, proj, serves in containers
+                    if (rx.search(n) or rx.search(serves)) and not (proj and rx.search(proj))]
+                 + [{"kind": "systemd", "target": u} for u in units if rx.search(u)])
+        for p in procs:
+            if p["unit"] and (rx.search(p["cmd"]) or rx.search(p["cwd"])):
+                c = {"kind": "systemd", "target": p["unit"]}
+                if c not in cands:
+                    cands.append(c)
+        if any((c["kind"], c["target"]) in have for c in cands):
+            continue                                   # already in the list
+        running = [c for c in cands if service_status(c)[0]]
+        entry = running[0] if running else (cands[0] if cands else None)
+        loose = [p for p in procs if not p["unit"] and (rx.search(p["cmd"]) or rx.search(p["cwd"]))
+                 and not p["cmd"].startswith(("sudo ", "-bash", "bash", "sh ", "tmux", "screen", "SCREEN"))]
+        loose.sort(key=lambda p: not rx.search(p["cmd"]))
+        if entry and not running and loose:
+            entry = None                               # stopped leftover; the real one runs by hand
+        if not entry and loose:
+            say(f"  LOOSE  {name:<12} started by hand: {loose[0]['cmd'][:58]}")
+            if interactive and _ask(f"         Turn {name} into a service so Terminus Zero can switch it?"):
+                entry = adopt(loose[0], sid, name)
+            else:
+                loose_left.append(name)
+                continue
+        if entry:
+            add(sid, name, entry, lean, locked)
+
+    # 2) everything else: other containers / CasaOS apps, and services you made
+    for proj in projects:
+        members = [n for n, pj, _ in containers if pj == proj]
+        if any(("docker", n) in have for n in members):
+            continue                     # one of its containers is already listed on its own
+        add(re.sub(r"[^a-z0-9]+", "", proj.lower()) or "app", _pretty(proj),
+            {"kind": "compose", "target": proj})
+    for n, proj, _ in containers:
+        if not proj:
+            add(re.sub(r"[^a-z0-9]+", "", n.lower()) or "app", _pretty(n),
+                {"kind": "docker", "target": n})
+    for u in _own_units():
+        add(re.sub(r"[^a-z0-9]+", "", u[:-8].lower()) or "app", _pretty(u),
+            {"kind": "systemd", "target": u})
+
     cfg = {
         "token": old.get("token") or secrets.token_urlsafe(24),
         "bind": old.get("bind", "0.0.0.0"),
         "port": old.get("port", 8765),
-        "services": services,
+        "services": keep,
     }
     if write:
         os.makedirs(os.path.dirname(CONFIG_PATH), exist_ok=True)
@@ -617,12 +692,16 @@ def autoconfig(write=True):
         fd = os.open(CONFIG_PATH, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         with os.fdopen(fd, "w") as f:
             json.dump(cfg, f, indent=2)
-        print(f"\nWrote {CONFIG_PATH} with {len(services)} services"
-              + (" (old one saved as config.json.bak)" if old else ""))
-    if still_loose:
-        print("\nNot switchable yet (started by hand): " + ", ".join(still_loose))
-        print("Run this again and answer Y to set them up as services.")
-    return cfg
+    say(f"\n{len(keep)} services in the list: {len(added)} new, {len(removed)} removed")
+    if loose_left:
+        say("Started by hand (can't switch yet): " + ", ".join(loose_left))
+        say("Run  sudo python3 /opt/terminus-zero/terminus_zero_server.py --autoconfig  and answer Y.")
+    return {"ok": True, "added": added, "removed": [s.get("name", s["id"]) for s in removed],
+            "loose": loose_left, "total": len(keep)}
+
+
+def autoconfig():
+    return scan(interactive=True)
 
 
 def main():
