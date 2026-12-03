@@ -470,19 +470,22 @@ def autoconfig(write=True):
     services, missing = [], []
     for sid, name, pat, lean, locked in KNOWN_APPS:
         rx = re.compile(pat, re.I)
-        entry = None
-        proj = next((p for p in projects if rx.search(p)), None)
-        if proj:
-            entry = {"kind": "compose", "target": proj}
-        else:
-            cont = next((n for n, _ in containers if rx.search(n)), None)
-            if cont:
-                entry = {"kind": "docker", "target": cont}
-            else:
-                unit = next((u for u in units if rx.search(u)), None)
-                if unit:
-                    entry = {"kind": "systemd", "target": unit}
+        # every match, then prefer one that is actually running right now
+        cands = ([{"kind": "compose", "target": p} for p in projects if rx.search(p)]
+                 + [{"kind": "docker", "target": n} for n, proj in containers
+                    if rx.search(n) and not (proj and rx.search(proj))]
+                 + [{"kind": "systemd", "target": u} for u in units if rx.search(u)])
+        running = [c for c in cands if service_status(c)[0]]
+        entry = running[0] if running else (cands[0] if cands else None)
+        loose = [p for p in procs if rx.search(p) and "terminus_zero" not in p]
+        if entry and not running and loose:
+            # a stopped leftover matched, but the real app runs some other way
+            print(f"  note   {name:<12} skipped {entry['kind']}: {entry['target']} (stopped leftover)")
+            entry = None
         if entry:
+            if len(cands) > 1:
+                others = ", ".join(c["target"] for c in cands if c is not entry)
+                print(f"  note   {name:<12} also matched: {others}")
             e = {"id": sid, "name": name, **entry}
             if lean:
                 e["lean"] = True
