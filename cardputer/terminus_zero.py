@@ -6,7 +6,8 @@ Turn Terminus services on/off and watch the system, hacker style.
 Sized for the Cardputer's small screen (about 40 x 10 characters).
 
 Keys
-  ; or Up      move up          . or Down   move down
+  F or Up      move up          X or Down   move down
+  Z or Left    Services screen  C or Right  Monitor screen
   Enter/Space  turn selected on/off (asks y/n before stopping)
   L            Lean mode: stop everything marked "lean" (frees RAM)
   N            Normal: start back what Lean mode stopped
@@ -34,6 +35,12 @@ CONFIG = os.path.expanduser(os.environ.get("TZERO_CONFIG", "~/.config/terminus-z
 THEME_FILE = os.path.join(os.path.dirname(CONFIG), "terminus-zero.theme")
 REFRESH_SECS = 10
 MONITOR_SECS = 2
+
+# Direction keys: F up, X down, Z left (Services), C right (Monitor); arrow keys work too
+KEYS_UP = (curses.KEY_UP, ord("f"), ord("F"))
+KEYS_DOWN = (curses.KEY_DOWN, ord("x"), ord("X"))
+KEYS_SERVICES = (curses.KEY_LEFT, ord("z"), ord("Z"))
+KEYS_MONITOR = (curses.KEY_RIGHT, ord("c"), ord("C"))
 
 locale.setlocale(locale.LC_ALL, "")
 UTF8 = "utf" in (locale.getpreferredencoding(False) or "").lower()
@@ -627,7 +634,9 @@ class App:
                 return
             elif k in (ord("t"), ord("T")):
                 self.next_theme()
-            elif k in (ord("m"), ord("M"), 9):
+            elif k in KEYS_SERVICES and not mon or k in KEYS_MONITOR and mon:
+                continue                          # already on that screen
+            elif k in (ord("m"), ord("M"), 9) + KEYS_SERVICES + KEYS_MONITOR:
                 self.screen = "services" if mon else "monitor"
                 self.busy("loading...")
                 if self.screen == "monitor":
@@ -639,9 +648,9 @@ class App:
             elif mon:
                 if k in (ord("r"), ord("R")):
                     self.refresh_stats()
-            elif k in (curses.KEY_UP, ord(";"), ord("k")) and n:
+            elif k in KEYS_UP and n:
                 self.sel = (self.sel - 1) % n
-            elif k in (curses.KEY_DOWN, ord("."), ord("j")) and n:
+            elif k in KEYS_DOWN and n:
                 self.sel = (self.sel + 1) % n
             elif k in (10, 13, curses.KEY_ENTER, ord(" ")):
                 self.toggle()
