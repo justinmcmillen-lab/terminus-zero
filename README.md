@@ -41,7 +41,7 @@ sudo bash install.sh
 The installer finds your apps by itself and prints a **token** at the end. Keep the token, because the Cardputer needs it.
 
 **What it finds:**
-- Your known apps by their real names: Pond Drop, Dusty Gulch, Ragnar, Uptime Kuma, N.O.M.A.D., the websites, Reticulum and the tally book. It finds them whether they run as services, Docker containers or Compose projects, and even when the container has a different name (Pond Drop lives in the `games` container).
+- Your known apps by their real names: Pond Drop, Dusty Gulch, Ragnar, Uptime Kuma, N.O.M.A.D., the websites, Reticulum, the tally book and Terminus Lab (the dashboard, Neural Map and SIGNAL; Lean mode switches it off). It finds them whether they run as services, Docker containers or Compose projects, and even when the container has a different name (Pond Drop lives in the `games` container).
 - Every other Docker container, which covers all CasaOS apps.
 - Any systemd service you've set up yourself. System services (ssh, Docker, CasaOS and anything installed as a Debian package) are left out.
 

@@ -431,6 +431,7 @@ KNOWN_APPS = [
     ("websites", "Websites", r"caddy", False, True),
     ("reticulum", "Reticulum", r"rnsd|reticulum", False, False),
     ("tallybook", "Tally Book", r"tally", False, True),
+    ("terminuslab", "Terminus Lab", r"terminus.?lab", True, False),   # dashboard, Neural Map and SIGNAL
 ]
 UNIT_DIR = os.environ.get("TZERO_UNIT_DIR", "/etc/systemd/system")
 
