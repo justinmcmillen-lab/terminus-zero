@@ -40,7 +40,7 @@ sudo bash install.sh
 
 The installer finds your services by itself (Pond Drop, Dusty Gulch, Ragnar, N.O.M.A.D., the websites, Reticulum and the tally book), whether they run as systemd services, Docker containers or Docker Compose projects. It writes the list and prints a **token** at the end. Keep the token, because the Cardputer needs it.
 
-If an app shows as **LOOSE**, it's running but was started by hand (in a terminal, tmux or screen), so Terminus Zero can't switch it yet. It needs a small systemd service first. Paste the installer output to Claude and it can write them.
+If an app was **started by hand** (in a terminal, tmux or screen), the scan shows it as **LOOSE** and asks whether to turn it into a service. Answer **Y** and it does the work for you: it writes the systemd service, stops the hand-started copy and starts the service. From then on, Terminus Zero can switch it on and off, and it also comes back by itself after a reboot.
 
 Installed something new later? Re-scan (it keeps your token):
 

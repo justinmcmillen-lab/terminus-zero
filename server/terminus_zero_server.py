@@ -417,15 +417,19 @@ def discover():
 
 # ------------------------------------------------------------ autoconfig
 # (id, display name, regex to look for, stopped by Lean mode, locked on)
+# The regex is checked against service/container/project names, the folders a
+# container serves from, and the command line + folder of running programs.
 KNOWN_APPS = [
-    ("ponddrop", "Pond Drop", r"pond", True, False),
+    ("ponddrop", "Pond Drop", r"pond|^games$", True, False),
     ("gulch", "Dusty Gulch", r"gulch|dusty", True, False),
     ("ragnar", "Ragnar", r"ragnar", True, False),
+    ("uptimekuma", "Uptime Kuma", r"uptime.?kuma", False, False),
     ("nomad", "N.O.M.A.D.", r"nomad", False, False),
     ("websites", "Websites", r"caddy", False, True),
     ("reticulum", "Reticulum", r"rnsd|reticulum", False, False),
     ("tallybook", "Tally Book", r"tally", False, True),
 ]
+UNIT_DIR = os.environ.get("TZERO_UNIT_DIR", "/etc/systemd/system")
 
 
 def _systemd_units():
@@ -443,6 +447,7 @@ def _systemd_units():
 
 
 def _docker_containers():
+    """[(name, compose project, 'what it serves' text)] for every container."""
     code, out = run(["docker", "ps", "-a", "--format",
                      '{{.Names}}\t{{.Label "com.docker.compose.project"}}'])
     if code != 0:
@@ -450,13 +455,95 @@ def _docker_containers():
     rows = []
     for line in out.splitlines():
         name, _, project = line.partition("\t")
-        rows.append((name.strip(), project.strip()))
+        name = name.strip()
+        if not name:
+            continue
+        c2, mounts = run(["docker", "inspect", "-f",
+                          "{{range .Mounts}}{{.Source}} {{end}}{{.Config.Image}}", name])
+        rows.append((name, project.strip(), mounts if c2 == 0 else ""))
     return rows
 
 
 def _processes():
-    code, out = run(["ps", "-eo", "args="])
-    return out.splitlines() if code == 0 else []
+    """Running programs: dicts with pid, args (list), cmd (text), cwd, user, unit."""
+    import pwd
+    procs = []
+    for d in os.listdir("/proc"):
+        if not d.isdigit() or int(d) == os.getpid():
+            continue
+        try:
+            with open(f"/proc/{d}/cmdline", "rb") as f:
+                args = [a.decode(errors="replace") for a in f.read().split(b"\0") if a]
+            if not args:
+                continue
+            cwd = os.readlink(f"/proc/{d}/cwd")
+            uid = os.stat(f"/proc/{d}").st_uid
+            with open(f"/proc/{d}/cgroup") as f:
+                cg = f.read()
+        except OSError:
+            continue
+        try:
+            user = pwd.getpwuid(uid).pw_name
+        except KeyError:
+            user = str(uid)
+        unit = ""
+        for part in cg.replace("\n", "/").split("/"):
+            if part.endswith(".service") and "@" not in part:   # not user@1000.service etc.
+                unit = part
+        procs.append({"pid": int(d), "args": args, "cmd": " ".join(args),
+                      "cwd": cwd, "user": user, "unit": unit})
+    return procs
+
+
+def _ask(question):
+    if not sys.stdin.isatty():
+        return False
+    try:
+        return input(question + " [Y/n] ").strip().lower() in ("", "y", "yes")
+    except EOFError:
+        return False
+
+
+def adopt(proc, sid, name):
+    """Turn a program that was started by hand into a systemd service."""
+    import shlex
+    import signal
+    import re
+    unit = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-") + ".service"   # "Dusty Gulch" -> dusty-gulch.service
+    exe = proc["args"][0]
+    if not exe.startswith("/"):
+        code, out = run(["sh", "-c", "command -v " + shlex.quote(exe)])
+        if code == 0 and out.strip().startswith("/"):
+            exe = out.strip()
+    cmd = " ".join(shlex.quote(a) for a in [exe] + proc["args"][1:])
+    lines = ["[Unit]", f"Description={name} (set up by Terminus Zero)",
+             "After=network-online.target", "Wants=network-online.target", "",
+             "[Service]"]
+    if proc["user"] != "root":
+        lines.append(f"User={proc['user']}")
+    lines += [f"WorkingDirectory={proc['cwd']}", f"ExecStart={cmd}",
+              "Restart=on-failure", "RestartSec=3", "",
+              "[Install]", "WantedBy=multi-user.target", ""]
+    path = os.path.join(UNIT_DIR, unit)
+    with open(path, "w") as f:
+        f.write("\n".join(lines))
+    print(f"         wrote {path}")
+    run(["systemctl", "daemon-reload"])
+    # stop the hand-started copy so the service can take its port
+    try:
+        os.kill(proc["pid"], signal.SIGTERM)
+        for _ in range(50):
+            time.sleep(0.2)
+            os.kill(proc["pid"], 0)
+        os.kill(proc["pid"], signal.SIGKILL)
+        time.sleep(0.5)
+    except ProcessLookupError:
+        pass
+    code, out = run(["systemctl", "enable", "--now", unit], timeout=60)
+    ok = code == 0 and systemd_status(unit)[0]
+    print(f"         {'started' if ok else 'FAILED to start'} {unit}"
+          + ("" if ok else f" - check:  journalctl -u {unit} -n 30"))
+    return {"kind": "systemd", "target": unit}
 
 
 def autoconfig(write=True):
@@ -464,27 +551,42 @@ def autoconfig(write=True):
     import secrets
     units = _systemd_units()
     containers = _docker_containers()
-    projects = sorted({p for _, p in containers if p})
-    procs = _processes()
+    projects = sorted({p for _, p, _ in containers if p})
+    procs = [p for p in _processes() if "terminus_zero" not in p["cmd"]]
 
-    services, missing = [], []
+    services, still_loose = [], []
     for sid, name, pat, lean, locked in KNOWN_APPS:
         rx = re.compile(pat, re.I)
         # every match, then prefer one that is actually running right now
         cands = ([{"kind": "compose", "target": p} for p in projects if rx.search(p)]
-                 + [{"kind": "docker", "target": n} for n, proj in containers
-                    if rx.search(n) and not (proj and rx.search(proj))]
+                 + [{"kind": "docker", "target": n} for n, proj, serves in containers
+                    if (rx.search(n) or rx.search(serves)) and not (proj and rx.search(proj))]
                  + [{"kind": "systemd", "target": u} for u in units if rx.search(u)])
+        # a program already run by a systemd service counts as that service
+        for p in procs:
+            if p["unit"] and (rx.search(p["cmd"]) or rx.search(p["cwd"])):
+                c = {"kind": "systemd", "target": p["unit"]}
+                if c not in cands:
+                    cands.append(c)
         running = [c for c in cands if service_status(c)[0]]
         entry = running[0] if running else (cands[0] if cands else None)
-        loose = [p for p in procs if rx.search(p) and "terminus_zero" not in p]
+        loose = [p for p in procs if not p["unit"] and (rx.search(p["cmd"]) or rx.search(p["cwd"]))
+                 and not p["cmd"].startswith(("sudo ", "-bash", "bash", "sh ", "tmux", "screen", "SCREEN"))]
+        loose.sort(key=lambda p: not rx.search(p["cmd"]))     # command-line matches first
         if entry and not running and loose:
-            # a stopped leftover matched, but the real app runs some other way
             print(f"  note   {name:<12} skipped {entry['kind']}: {entry['target']} (stopped leftover)")
             entry = None
+        if not entry and loose:
+            p = loose[0]
+            print(f"  LOOSE  {name:<12} started by hand: {p['cmd'][:58]}")
+            if _ask(f"         Turn {name} into a service so Terminus Zero can switch it?"):
+                entry = adopt(p, sid, name)
+            else:
+                still_loose.append(name)
+                continue
         if entry:
             if len(cands) > 1:
-                others = ", ".join(c["target"] for c in cands if c is not entry)
+                others = ", ".join(c["target"] for c in cands if c != entry)
                 print(f"  note   {name:<12} also matched: {others}")
             e = {"id": sid, "name": name, **entry}
             if lean:
@@ -494,12 +596,7 @@ def autoconfig(write=True):
             services.append(e)
             print(f"  found  {name:<12} -> {entry['kind']}: {entry['target']}")
         else:
-            running_loose = [p for p in procs if rx.search(p) and "terminus_zero" not in p]
-            if running_loose:
-                missing.append((name, running_loose[0][:70]))
-                print(f"  LOOSE  {name:<12} is running but not as a service: {running_loose[0][:60]}")
-            else:
-                print(f"  -      {name:<12} not on this machine (skipped)")
+            print(f"  -      {name:<12} not on this machine (skipped)")
 
     try:
         with open(CONFIG_PATH) as f:
@@ -522,10 +619,9 @@ def autoconfig(write=True):
             json.dump(cfg, f, indent=2)
         print(f"\nWrote {CONFIG_PATH} with {len(services)} services"
               + (" (old one saved as config.json.bak)" if old else ""))
-    if missing:
-        print("\nLOOSE apps were started by hand (terminal/tmux/screen), so Terminus Zero")
-        print("can't switch them yet. Each needs a small systemd service; Claude can write")
-        print("them if you paste this output.")
+    if still_loose:
+        print("\nNot switchable yet (started by hand): " + ", ".join(still_loose))
+        print("Run this again and answer Y to set them up as services.")
     return cfg
 
 
