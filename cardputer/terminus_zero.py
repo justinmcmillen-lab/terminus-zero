@@ -14,6 +14,9 @@ Keys
   T            change color theme (matrix, cyber, amber, rainbow)
   R            refresh now      Q / Esc     quit
 
+Run in a terminal:     python3 terminus_zero.py
+From the launcher:     python3 terminus_zero.py --fb   (draws straight to the LCD)
+
 Config: ~/.config/terminus-zero.json
   {"url": "http://terminus:8765", "token": "paste-token-here"}
 Python standard library only.
@@ -22,12 +25,13 @@ import curses
 import json
 import locale
 import os
+import sys
 import time
 import urllib.error
 import urllib.request
 
 CONFIG = os.path.expanduser(os.environ.get("TZERO_CONFIG", "~/.config/terminus-zero.json"))
-THEME_FILE = os.path.expanduser("~/.config/terminus-zero.theme")
+THEME_FILE = os.path.join(os.path.dirname(CONFIG), "terminus-zero.theme")
 REFRESH_SECS = 10
 MONITOR_SECS = 2
 
@@ -651,6 +655,10 @@ class App:
 
 
 def main():
+    if "--fb" in sys.argv:              # started from the launcher: draw straight to the LCD
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import zerofb
+        return zerofb.run(App)
     os.environ.setdefault("ESCDELAY", "25")
     curses.wrapper(lambda scr: App(scr).run())
 

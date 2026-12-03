@@ -1,5 +1,7 @@
 # Terminus Zero
 
+<img src="screenshots/icon.png" width="96" align="right" alt="Terminus Zero icon">
+
 Turn Terminus services on and off from the CardputerZero, so you can free up RAM before running something heavy. Hacker styled: a boot sequence, a `root@terminus:~#` prompt, gradient graphs, and four color themes (press **T**): **matrix** (green), **cyber** (cyan/magenta), **amber** (old-school terminal) and **rainbow**. Your theme choice is remembered.
 
 ![Boot screen](screenshots/boot.png)
@@ -79,13 +81,21 @@ It asks two things:
 
 It then tests the link and says `[ OK ]` or tells you what's wrong. Run `bash setup.sh` again any time to change either one.
 
-Start the app from the `cardputer` folder:
+Then put it on the home screen:
+
+```
+sudo sh install.sh
+```
+
+**Terminus Zero** now shows in the launcher with its own icon. From the launcher it draws straight onto the Cardputer's screen, the same way Gravy does. If the icon doesn't show up right away, run `sudo reboot`.
+
+You can also run it in a terminal (over SSH, for example) from the `cardputer` folder:
 
 ```
 python3 terminus_zero.py
 ```
 
-To put it in the launcher, add it the same way you added Gravy, with `python3 /path/to/terminus_zero.py` as the command.
+**Updating:** run `git pull && sudo sh install.sh` in `terminus-zero/cardputer`. Your settings and theme are kept.
 
 ## Keys
 
